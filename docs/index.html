@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Airloom — Turn any phone into a walkie-talkie</title>
+  <link rel="icon" type="image/png" href="./assets/airloom-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-left">
+      <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" data-menu-toggle>&#9776;</button>
+      <a class="brand" href="./">
+        <img class="brand-mark" src="./assets/airloom-icon.png" alt="Airloom" />
+        <span>Airloom</span>
+      </a>
+    </div>
+
+    <nav class="nav-links" data-nav-links>
+      <a href="./" class="active">Home</a>
+      <a href="./forum/">Forum</a>
+      <a href="./docs/">Docs</a>
+      <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+
+    <div class="nav-actions">
+      <a class="btn btn-ghost" href="./auth/sign-up/#sign-in">Sign in</a>
+      <a class="btn btn-primary" href="./auth/sign-up/">Get started</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <span class="badge-pill">Off-Grid Mesh Intercom &bull; No Cell Service Required</span>
+
+      <div class="hero-logo-box" aria-label="Airloom animated signal logo">
+        <div class="hero-wordmark">
+          <svg class="hero-animated-svg" viewBox="0 0 96 96" role="img" aria-label="Radiating Airloom tower icon">
+            <!-- Repeatedly radiating signal waves -->
+            <path class="signal-wave wave-3" d="M18 32 A36 36 0 0 1 78 32" fill="none" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round" />
+            <path class="signal-wave wave-2" d="M27 38 A26 26 0 0 1 69 38" fill="none" stroke="#FF6B35" stroke-width="4.5" stroke-linecap="round" />
+            <path class="signal-wave wave-1" d="M36 44 A16 16 0 0 1 60 44" fill="none" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round" />
+            <!-- Tower-A mark -->
+            <path d="M48 40 L28 88" fill="none" stroke="#F3F6F9" stroke-width="7.5" stroke-linecap="round" />
+            <path d="M48 40 L68 88" fill="none" stroke="#F3F6F9" stroke-width="7.5" stroke-linecap="round" />
+            <path d="M34 72 L62 72" fill="none" stroke="#F3F6F9" stroke-width="6.5" stroke-linecap="round" />
+            <circle cx="48" cy="40" r="5.5" fill="#FF6B35" />
+          </svg>
+          <span class="hero-wordmark-text">Airloom</span>
+        </div>
+      </div>
+
+      <h1 class="hero-tagline">Turn any phone or computer into a walkie-talkie with Airloom</h1>
+      <p class="hero-sub">
+        Cross-platform push-to-talk voice and session messaging for <strong>PC, Mac, Linux, iPhone, and Android</strong> over a universal <strong>Bluetooth LE (BLE)</strong> multi-hop mesh &mdash; powered by <code>AirloomCore</code> in Swift.
+      </p>
+
+      <div class="hero-cta-row">
+        <a class="btn btn-fdroid" href="https://f-droid.org/" target="_blank" rel="noopener noreferrer">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="8" width="16" height="12" rx="3" fill="#ffffff" />
+            <path d="M7 5L9 8M17 5L15 8" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+            <circle cx="9.5" cy="13" r="1.4" fill="#1976D2" />
+            <circle cx="14.5" cy="13" r="1.4" fill="#1976D2" />
+            <path d="M8.5 17H15.5" stroke="#1976D2" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <span>Android (F-Droid)</span>
+        </a>
+        <a class="btn btn-secondary" href="./docs/#desktop">PC &bull; Mac &bull; Linux (BLE)</a>
+        <a class="btn btn-primary" href="./auth/sign-up/">Get your access code</a>
+      </div>
+    </section>
+
+    <h2 class="section-title">End-User Setup</h2>
+    <section class="grid-3">
+      <article class="card step-card">
+        <div class="step-badge">1</div>
+        <h3>Sign up</h3>
+        <p>Create an account at <a href="./auth/sign-up/">/auth/sign-up</a> with your email, username, and EULA acceptance.</p>
+      </article>
+      <article class="card step-card">
+        <div class="step-badge">2</div>
+        <h3>Get your access code</h3>
+        <p>Visit your <a href="./app/">dashboard</a> to grab your unique 6-character code (like <code>A1BCD4</code>).</p>
+      </article>
+      <article class="card step-card">
+        <div class="step-badge">3</div>
+        <h3>Install on Mobile or Desktop</h3>
+        <p>Install <strong>Airloom</strong> from F-Droid on Android, or run the cross-platform BLE client on Windows PC, macOS, or Linux.</p>
+      </article>
+      <article class="card step-card">
+        <div class="step-badge">4</div>
+        <h3>Enter code offline</h3>
+        <p>Open Airloom with no cell service and enter your access code &mdash; or join a session as a guest.</p>
+      </article>
+      <article class="card step-card">
+        <div class="step-badge">5</div>
+        <h3>Host a session (up to 8)</h3>
+        <p>Connect PC, Mac, Linux, iPhone, and Android over <strong>BLE</strong>, share the session code (like <code>Y9QZ3X</code>), and wait in the lobby.</p>
+      </article>
+      <article class="card step-card">
+        <div class="step-badge">6</div>
+        <h3>Talk &amp; message off-grid</h3>
+        <p>Chat with session members and tap the walkie-talkie button for live push-to-talk mesh audio.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>
+      Airloom &mdash; Open Source Off-Grid Mesh Intercom &bull;
+      GitHub: <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">airloom-oss/airloom</a>
+    </p>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

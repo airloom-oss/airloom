@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Forum &mdash; Airloom</title>
+  <link rel="icon" type="image/png" href="../assets/airloom-icon.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-left">
+      <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" data-menu-toggle>&#9776;</button>
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../assets/airloom-icon.png" alt="Airloom" />
+        <span>Airloom</span>
+      </a>
+    </div>
+
+    <nav class="nav-links" data-nav-links>
+      <a href="../">Home</a>
+      <a href="./" class="active">Forum</a>
+      <a href="../docs/">Docs</a>
+      <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+
+    <div class="nav-actions">
+      <a class="btn btn-ghost" href="../auth/sign-up/#sign-in">Sign in</a>
+      <a class="btn btn-primary" href="../auth/sign-up/">Get started</a>
+    </div>
+  </header>
+
+  <main class="container container-narrow">
+    <div class="dashboard-header" style="margin-bottom: 1rem;">
+      <div>
+        <span class="badge-pill">Community</span>
+        <h1 style="font-size: 2.1rem; margin: 0.65rem 0 0.25rem;">Airloom Forum</h1>
+        <p style="margin: 0; color: var(--text-secondary);">Share field tests, relay range reports, and ideas with other off-grid builders.</p>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/airloom-oss/airloom/discussions" target="_blank" rel="noopener noreferrer">Open GitHub Discussions</a>
+    </div>
+
+    <section class="card" style="padding: 0; overflow: hidden;">
+      <div class="forum-row">
+        <div>
+          <strong>Getting Started &amp; Access Codes</strong>
+          <p style="margin: 0.2rem 0 0; color: var(--text-secondary); font-size: 0.9rem;">Help with F-Droid installation, offline login, and guest sessions.</p>
+        </div>
+        <span class="tag">setup</span>
+      </div>
+      <div class="forum-row">
+        <div>
+          <strong>Cross-Platform BLE Field Tests</strong>
+          <p style="margin: 0.2rem 0 0; color: var(--text-secondary); font-size: 0.9rem;">Multi-hop BLE range benchmarks across PC, Mac, Linux, iPhone, and Android.</p>
+        </div>
+        <span class="tag">mesh</span>
+      </div>
+      <div class="forum-row">
+        <div>
+          <strong>Audio Quality &amp; Push-to-Talk</strong>
+          <p style="margin: 0.2rem 0 0; color: var(--text-secondary); font-size: 0.9rem;">Tuning 8 kHz PCM frames, echo cancellation, and noise suppression.</p>
+        </div>
+        <span class="tag">audio</span>
+      </div>
+      <div class="forum-row">
+        <div>
+          <strong>Feature Requests &amp; Upgrades</strong>
+          <p style="margin: 0.2rem 0 0; color: var(--text-secondary); font-size: 0.9rem;">Session messaging, media sharing, and cross-platform roadmap ideas.</p>
+        </div>
+        <span class="tag">roadmap</span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>GitHub: <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">airloom-oss/airloom</a></p>
+  </footer>
+
+  <script src="../app.js"></script>
+</body>
+</html>

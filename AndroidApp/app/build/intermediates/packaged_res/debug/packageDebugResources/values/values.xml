@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="airloom_accent">#FF6B35</color>
+    <color name="airloom_background">#0E1216</color>
+    <string name="app_name">Airloom</string>
+    <style name="Theme.Airloom" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/airloom_background</item>
+        <item name="android:statusBarColor">@color/airloom_background</item>
+        <item name="android:navigationBarColor">@color/airloom_background</item>
+    </style>
+</resources>

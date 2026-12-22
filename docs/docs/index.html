@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Docs &mdash; Airloom</title>
+  <link rel="icon" type="image/png" href="../assets/airloom-icon.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-left">
+      <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" data-menu-toggle>&#9776;</button>
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../assets/airloom-icon.png" alt="Airloom" />
+        <span>Airloom</span>
+      </a>
+    </div>
+
+    <nav class="nav-links" data-nav-links>
+      <a href="../">Home</a>
+      <a href="../forum/">Forum</a>
+      <a href="./" class="active">Docs</a>
+      <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+
+    <div class="nav-actions">
+      <a class="btn btn-ghost" href="../auth/sign-up/#sign-in">Sign in</a>
+      <a class="btn btn-primary" href="../auth/sign-up/">Get started</a>
+    </div>
+  </header>
+
+  <main class="container container-narrow">
+    <span class="badge-pill">Documentation</span>
+    <h1 style="font-size: 2.2rem; margin: 0.75rem 0 0.5rem;">Airloom Documentation</h1>
+    <p style="color: var(--text-secondary); margin-top: 0;">
+      End-user setup guide, session connection modes, and cross-platform mesh architecture overview.
+    </p>
+
+    <section class="card" style="margin-top: 1.5rem;">
+      <h2 style="margin-top: 0;">1. End-User Setup</h2>
+      <ol style="color: var(--text-secondary); padding-left: 1.25rem; margin-bottom: 0;">
+        <li>Sign up at <a href="../auth/sign-up/">airloom.github.io/auth/sign-up</a>.</li>
+        <li>Copy your 6-character access code from your <a href="../app/">Dashboard</a>.</li>
+        <li>On Android, download F-Droid and install <strong>Airloom</strong>.</li>
+        <li>Enter your access code inside the app (works completely offline), or tap <em>Or join a session &gt;</em> as a guest.</li>
+        <li>Host a session (up to 8 members), pick your radio connection mode, share the session code, and start talking and messaging.</li>
+      </ol>
+    </section>
+
+    <section class="card" style="margin-top: 1rem;" id="desktop">
+      <h2 style="margin-top: 0;">2. Universal BLE Across All Platforms</h2>
+      <p style="color: var(--text-secondary);">
+        Every Airloom platform uses <strong>Bluetooth Low Energy (BLE)</strong> with the exact same GATT UUIDs and <code>AirloomCore</code> 14-byte packet header so desktops and phones communicate seamlessly off-grid.
+      </p>
+      <div class="grid-3" style="margin-top: 0.75rem;">
+        <div class="card card-elevated" style="padding: 1rem;">
+          <strong style="color: var(--cyan);">Windows (PC)</strong>
+          <p style="margin: 0.35rem 0 0; font-size: 0.88rem; color: var(--text-secondary);">Native WinRT BLE backend (<code>bleak</code> / Windows 10+).</p>
+        </div>
+        <div class="card card-elevated" style="padding: 1rem;">
+          <strong style="color: var(--orange);">macOS (Mac)</strong>
+          <p style="margin: 0.35rem 0 0; font-size: 0.88rem; color: var(--text-secondary);">Native CoreBluetooth BLE backend.</p>
+        </div>
+        <div class="card card-elevated" style="padding: 1rem;">
+          <strong style="color: var(--green);">Linux</strong>
+          <p style="margin: 0.35rem 0 0; font-size: 0.88rem; color: var(--text-secondary);">Native BlueZ D-Bus BLE backend.</p>
+        </div>
+        <div class="card card-elevated" style="padding: 1rem;">
+          <strong style="color: var(--cyan);">iPhone (iOS)</strong>
+          <p style="margin: 0.35rem 0 0; font-size: 0.88rem; color: var(--text-secondary);">CoreBluetooth BLE mesh.</p>
+        </div>
+        <div class="card card-elevated" style="padding: 1rem;">
+          <strong style="color: var(--orange);">Android</strong>
+          <p style="margin: 0.35rem 0 0; font-size: 0.88rem; color: var(--text-secondary);">Bluetooth LE GATT mesh (Android 9+).</p>
+        </div>
+      </div>
+      <div class="code-block" style="margin-top: 1rem;">GATT Service UUID:         A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6C
+Packet Characteristic:     A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6D
+Session Characteristic:    A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6E
+Max Frame (8kHz 20ms PCM): 334 bytes (14-byte header + 320-byte payload)</div>
+    </section>
+
+    <section class="card" style="margin-top: 1rem;">
+      <h2 style="margin-top: 0;">3. Architecture Overview</h2>
+      <p style="color: var(--text-secondary);">
+        All packet framing (14-byte header + payload) and multi-hop deduplicating routing live in <code>AirloomCore</code> (Swift 6.4.4) so iOS and Android share identical wire behavior.
+      </p>
+      <div class="code-block">AirloomCore/ (Swift 6.4.4)
+  ├── AirloomPacket.swift    # 14-byte binary header + encode/decode
+  ├── MeshRouter.swift       # TTL relay + seen-packet cache (500)
+  └── AirloomBridge.swift    # @_cdecl C-ABI exports
+
+AndroidApp/
+  ├── src/main/cpp/airloom_jni.c     # C JNI bridge
+  ├── src/main/kotlin/.../AirloomNative.kt
+  ├── src/main/kotlin/.../AirloomAudioEngine.kt  # 8 kHz PCM PTT audio
+  └── app/                           # Compose UI &amp; universal BLE spec
+
+DesktopApp/ (Windows PC, macOS, Linux — BLE via bleak)
+  ├── ble_transport.py               # WinRT / CoreBluetooth / BlueZ adapter
+  ├── core_bridge.py                 # ctypes bridge to libAirloomCore
+  └── app.py                         # Desktop launcher &amp; local web UI</div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>GitHub: <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">airloom-oss/airloom</a></p>
+  </footer>
+
+  <script src="../app.js"></script>
+</body>
+</html>

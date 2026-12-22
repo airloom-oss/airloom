@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard &mdash; Airloom</title>
+  <link rel="icon" type="image/png" href="../assets/airloom-icon.png" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-left">
+      <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" data-menu-toggle>&#9776;</button>
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../assets/airloom-icon.png" alt="Airloom" />
+        <span>Airloom</span>
+      </a>
+    </div>
+
+    <nav class="nav-links" data-nav-links>
+      <a href="../">Home</a>
+      <a href="../forum/">Forum</a>
+      <a href="../docs/">Docs</a>
+      <a href="./" class="active">Dashboard</a>
+    </nav>
+
+    <div class="nav-actions">
+      <span class="user-pill">
+        <span class="avatar" data-user-avatar>J</span>
+        <span>Welcome, <strong data-welcome-name>John Doe</strong></span>
+      </span>
+      <button class="btn btn-ghost" type="button" data-sign-out>Sign out</button>
+    </div>
+  </header>
+
+  <main class="container" data-dashboard>
+    <div class="dashboard-header">
+      <div>
+        <h1>Dashboard</h1>
+        <p style="margin: 0.25rem 0 0; color: var(--text-secondary);">Step 2 &mdash; Save your access code before going off-grid.</p>
+      </div>
+      <a class="btn btn-secondary" href="../auth/sign-up/">Switch Account</a>
+    </div>
+
+    <div class="alert alert-info hidden" data-preview-banner>
+      Viewing preview profile (<code>A1BCD4</code>). <a href="../auth/sign-up/">Sign up</a> to generate your own local access code.
+    </div>
+
+    <section class="access-code-card">
+      <p class="access-code-label">Your access code</p>
+      <div class="access-code-box">
+        <span class="access-code-value" data-access-code>A1BCD4</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
+          <button class="btn btn-primary" type="button" data-copy-code>Copy Code</button>
+          <button class="btn btn-secondary" type="button" data-regen-code>Regenerate</button>
+        </div>
+      </div>
+      <p class="access-code-note">
+        Every user gets an access code. Enter this 6-character code once in the Airloom mobile app to activate your profile offline.
+      </p>
+      <div class="alert alert-success hidden" style="margin-top: 0.9rem; margin-bottom: 0;" data-copy-status></div>
+    </section>
+
+    <h2 class="section-title">Next Steps on Your Phone</h2>
+    <div class="grid-2">
+      <article class="card step-card">
+        <div class="step-badge">3</div>
+        <h3>Install Airloom (Android, PC, Mac, Linux)</h3>
+        <p style="margin-bottom: 1rem;">
+          All platforms connect over <strong>Bluetooth LE (BLE)</strong>. Install from F-Droid on Android, or launch the desktop BLE client on Windows, macOS, or Linux.
+        </p>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
+          <a class="btn btn-fdroid" href="https://f-droid.org/" target="_blank" rel="noopener noreferrer">Android (F-Droid)</a>
+          <a class="btn btn-secondary" href="../docs/#desktop">PC / Mac / Linux Guide</a>
+        </div>
+      </article>
+
+      <article class="card step-card">
+        <div class="step-badge">4</div>
+        <h3>Enter your access code to log in</h3>
+        <p style="margin-bottom: 0.85rem;">
+          Open Airloom with or without cell service, type your 6-character access code, and tap <strong>Next &gt;</strong>.
+        </p>
+        <p style="font-size: 0.86rem; color: var(--text-secondary);">
+          Friends without an account can tap <strong>Or join a session &gt;</strong> right from the login screen to join as a guest.
+        </p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <p>GitHub: <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">airloom-oss/airloom</a></p>
+  </footer>
+
+  <script src="../app.js"></script>
+</body>
+</html>

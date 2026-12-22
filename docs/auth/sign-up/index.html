@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign up &mdash; Airloom</title>
+  <link rel="icon" type="image/png" href="../../assets/airloom-icon.png" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-left">
+      <button class="menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" data-menu-toggle>&#9776;</button>
+      <a class="brand" href="../../">
+        <img class="brand-mark" src="../../assets/airloom-icon.png" alt="Airloom" />
+        <span>Airloom</span>
+      </a>
+    </div>
+
+    <nav class="nav-links" data-nav-links>
+      <a href="../../">Home</a>
+      <a href="../../forum/">Forum</a>
+      <a href="../../docs/">Docs</a>
+      <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+
+    <div class="nav-actions">
+      <a class="btn btn-secondary" href="../../app/">Dashboard Preview</a>
+    </div>
+  </header>
+
+  <main class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <img src="../../assets/airloom-icon.png" alt="Airloom logo" />
+        <h1>Airloom</h1>
+        <p data-auth-subtitle>Create your Airloom account to get your offline access code</p>
+      </div>
+
+      <div class="auth-tabs" role="tablist" aria-label="Account mode">
+        <button class="auth-tab active" type="button" data-auth-tab="signup">Sign up</button>
+        <button class="auth-tab" type="button" data-auth-tab="signin">Sign in</button>
+      </div>
+
+      <div class="alert alert-error hidden" role="alert" data-auth-error></div>
+
+      <form data-auth-form novalidate>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
+        </div>
+
+        <div class="field" data-signup-only>
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" placeholder="john_doe" />
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" placeholder="••••••••" required />
+        </div>
+
+        <div class="field" data-signup-only>
+          <label for="retypePassword">Retype password</label>
+          <input id="retypePassword" name="retypePassword" type="password" autocomplete="new-password" placeholder="••••••••" />
+        </div>
+
+        <label class="checkbox-row" data-signup-only>
+          <input type="checkbox" name="eula" />
+          <span>I agree to <a href="#eula" data-open-eula>EULA agreement</a></span>
+        </label>
+
+        <button class="btn btn-primary btn-block" type="submit" data-auth-submit>Continue</button>
+      </form>
+
+      <div class="alert alert-info" style="margin-top: 1.1rem; margin-bottom: 0;">
+        Static GitHub Pages setup preview: accounts and access codes are stored locally in your browser (<code>localStorage</code>) until a backend auth service is connected.
+      </div>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" data-eula-modal role="dialog" aria-modal="true" aria-labelledby="eula-title">
+    <div class="modal">
+      <h2 id="eula-title">Airloom End-User License Agreement</h2>
+      <p>
+        Airloom is an off-grid mesh walkie-talkie and messaging application built on peer-to-peer Wi-Fi Aware and Bluetooth LE radios.
+      </p>
+      <p>
+        By using Airloom you agree to comply with applicable local radio/spectrum laws, not misuse relay nodes for malicious traffic, and understand that peer-to-peer mesh range and delivery depend on nearby devices and radio conditions.
+      </p>
+      <p>
+        This draft EULA is a placeholder for the official repository license and terms.
+      </p>
+      <button class="btn btn-primary" type="button" data-close-eula>Close</button>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>GitHub: <a href="https://github.com/airloom-oss/airloom" target="_blank" rel="noopener noreferrer">airloom-oss/airloom</a></p>
+  </footer>
+
+  <script src="../../app.js"></script>
+</body>
+</html>
