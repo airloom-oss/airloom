@@ -16,6 +16,9 @@ dependencies = [
     "sounddevice>=0.5,<1",
 ]
 
+[project.optional-dependencies]
+build = ["pyinstaller>=6.11,<7"]
+
 [project.scripts]
 airloom-desktop = "airloom_desktop.app:main"
 

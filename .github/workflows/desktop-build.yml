@@ -1,0 +1,84 @@
+name: Build Desktop Packages
+
+on:
+  push:
+    paths:
+      - "DesktopApp/**"
+      - ".github/workflows/desktop-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            artifact: DesktopApp/dist/Airloom.exe
+          - os: macos-latest
+            platform: macos
+            artifact: DesktopApp/dist/Airloom.dmg
+          - os: ubuntu-24.04
+            platform: linux
+            artifact: DesktopApp/dist/Airloom.AppImage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install desktop app and packaging dependencies
+        working-directory: DesktopApp
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[build]"
+      - name: Build Windows executable
+        if: matrix.platform == 'windows'
+        working-directory: DesktopApp
+        run: >-
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name Airloom --collect-all bleak --collect-all sounddevice
+          --paths . launcher.py
+      - name: Build macOS application and disk image
+        if: matrix.platform == 'macos'
+        working-directory: DesktopApp
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --name Airloom --collect-all bleak --collect-all sounddevice --paths . launcher.py
+          hdiutil create -volname Airloom -srcfolder dist/Airloom.app -ov -format UDZO dist/Airloom.dmg
+      - name: Build Linux AppImage
+        if: matrix.platform == 'linux'
+        working-directory: DesktopApp
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y file libportaudio2
+          portaudio_lib="$(ldconfig -p | awk '/libportaudio.so.2/{print $NF; exit}')"
+          test -n "$portaudio_lib"
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Airloom --collect-all bleak --collect-all sounddevice --add-binary "$portaudio_lib:." --paths . launcher.py
+          mkdir -p AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/512x512/apps
+          cp ../docs/assets/airloom-icon.png AppDir/usr/share/icons/hicolor/512x512/apps/airloom.png
+          cat > AppDir/usr/share/applications/airloom.desktop <<'EOF'
+          [Desktop Entry]
+          Name=Airloom
+          Exec=Airloom
+          Icon=airloom
+          Type=Application
+          Categories=AudioVideo;Audio;
+          Terminal=false
+          EOF
+          curl -fsSL https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -o linuxdeploy
+          chmod +x linuxdeploy
+          curl -fsSL https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o runtime-x86_64
+          LDAI_RUNTIME_FILE="$PWD/runtime-x86_64" ./linuxdeploy --appimage-extract-and-run --appdir AppDir --executable dist/Airloom --desktop-file AppDir/usr/share/applications/airloom.desktop --icon-file AppDir/usr/share/icons/hicolor/512x512/apps/airloom.png --output appimage
+          appimage="$(find . -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
+          test -n "$appimage"
+          mv "$appimage" dist/Airloom.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: airloom-${{ matrix.platform }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error

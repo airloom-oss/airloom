@@ -3,3 +3,10 @@ __pycache__/
 *.py[cod]
 *.sqlite3
 *.egg-info/
+AndroidApp/local.properties
+AndroidApp/.gradle/
+AndroidApp/.kotlin/
+AndroidApp/app/build/
+DesktopApp/build/
+DesktopApp/dist/
+DesktopApp/*.spec

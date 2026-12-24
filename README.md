@@ -60,10 +60,11 @@ setup and API details.
 ### Android app
 
 Open `AndroidApp/` in Android Studio with JDK 17 and Android SDK Platform 35
-installed, then build or run the `app` configuration. The packaged native
-libraries currently target `arm64-v8a` only. This checkout does not include the
-Gradle wrapper scripts; command-line builds require Gradle 8.10.2 installed
-locally.
+installed, then build or run the `app` configuration. From the command line,
+run `./gradlew :app:assembleDebug` or `./gradlew :app:testDebugUnitTest` inside
+`AndroidApp/`; the wrapper provisions Gradle 8.10.2. The packaged native
+libraries currently target `arm64-v8a` only. Android Studio keeps the local SDK
+path in the ignored `AndroidApp/local.properties` file.
 
 ## Development checks
 

@@ -24,6 +24,28 @@ airloom-desktop
 On Windows, activate the environment with `.venv\Scripts\activate` before
 installing and launching the package.
 
+## Build desktop packages
+
+The GitHub Actions workflow `Build Desktop Packages` builds native packages on
+Windows, macOS, and Linux. It produces `Airloom.exe`, `Airloom.dmg`, and
+`Airloom.AppImage`, respectively. Windows and macOS packages must be built on
+their native operating systems; a Linux machine cannot reliably cross-compile
+them. The macOS disk image is not code-signed or notarized.
+
+To build the current platform locally, install the build extra and run
+PyInstaller from this directory:
+
+```sh
+python -m pip install -e '.[build]'
+python -m PyInstaller --noconfirm --clean --onefile --windowed \
+  --name Airloom --collect-all bleak --collect-all sounddevice \
+  --paths . launcher.py
+```
+
+On Linux, this creates `dist/Airloom`; creating an AppImage additionally
+requires AppImage tooling and the system PortAudio library. The CI workflow
+performs that packaging step and uploads the finished artifact.
+
 The application requests microphone permission from the operating system when
 push-to-talk is started. BLE encryption uses the same six-character session-code key
 derivation as Android for interoperability; these short codes are beta pairing
