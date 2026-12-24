@@ -1,10 +1,14 @@
 package com.airloom.wrapper
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -41,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.ContextCompat.startForegroundService
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airloom.wrapper.ui.ActiveSessionScreen
 import com.airloom.wrapper.ui.AirloomColors
@@ -61,6 +66,48 @@ private const val KEY_USERNAME = "username"
 class MainActivity : ComponentActivity() {
 
     private val viewModel: AirloomViewModel by viewModels()
+    private var meshService: AirloomMeshService? = null
+    private var meshServiceBound = false
+
+    private val meshServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val localBinder = service as? AirloomMeshService.LocalBinder ?: return
+            meshService = localBinder.service
+            meshService?.listener = object : AirloomMeshService.Listener {
+                override fun onMeshPacketReceived(packetBytes: ByteArray, peerId: String) {
+                    viewModel.onIncomingTransportBytes(packetBytes, peerId)
+                }
+
+                override fun onControlJsonReceived(json: String, peerId: String) {
+                    viewModel.onIncomingControlJson(json)
+                }
+
+                override fun onPeerCountChanged(count: Int) {
+                    viewModel.setBleTransportState(meshService?.isTransportRunning == true, count)
+                }
+
+                override fun onTransportError(message: String) {
+                    viewModel.reportTransportError(message)
+                }
+            }
+            viewModel.onOutgoingPacket = { packet, excludedPeer ->
+                meshService?.sendMeshPacket(packet, excludedPeer)
+            }
+            viewModel.onOutgoingControl = { json -> meshService?.sendControlJson(json) }
+            viewModel.setBleTransportState(
+                running = meshService?.isTransportRunning == true,
+                peerCount = meshService?.connectedPeerCount ?: 0,
+            )
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            meshService?.listener = null
+            meshService = null
+            viewModel.onOutgoingPacket = null
+            viewModel.onOutgoingControl = null
+            viewModel.setBleTransportState(running = false, peerCount = 0)
+        }
+    }
 
     private fun requiredRuntimePermissions(): Array<String> = buildList {
         add(Manifest.permission.RECORD_AUDIO)
@@ -81,6 +128,29 @@ class MainActivity : ComponentActivity() {
             this,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasBluetoothPermissions(): Boolean {
+        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            )
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        return required.all { permission ->
+            ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun startMeshService(sessionCode: String) {
+        val intent = Intent(this, AirloomMeshService::class.java).apply {
+            action = AirloomMeshService.ACTION_START
+            putExtra(AirloomMeshService.EXTRA_SESSION_CODE, sessionCode)
+        }
+        startForegroundService(this, intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,10 +189,30 @@ class MainActivity : ComponentActivity() {
             ) { results ->
                 val micGranted = results[Manifest.permission.RECORD_AUDIO] ?: hasMicPermission()
                 viewModel.setMicPermissionGranted(micGranted)
+                val activeCode = viewModel.uiState.value.activeSession?.code
+                if (activeCode != null && hasBluetoothPermissions()) {
+                    startMeshService(activeCode)
+                }
             }
 
             LaunchedEffect(Unit) {
                 if (!hasMicPermission()) {
+                    permissionLauncher.launch(requiredRuntimePermissions())
+                }
+            }
+
+            LaunchedEffect(state.activeSession?.code) {
+                val sessionCode = state.activeSession?.code
+                if (sessionCode == null) {
+                    startService(
+                        Intent(this@MainActivity, AirloomMeshService::class.java).apply {
+                            action = AirloomMeshService.ACTION_STOP
+                        },
+                    )
+                } else if (hasBluetoothPermissions()) {
+                    startMeshService(sessionCode)
+                } else {
+                    viewModel.reportTransportError("Bluetooth permissions are required to join a mesh session.")
                     permissionLauncher.launch(requiredRuntimePermissions())
                 }
             }
@@ -338,6 +428,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        meshServiceBound = bindService(
+            Intent(this, AirloomMeshService::class.java),
+            meshServiceConnection,
+            Context.BIND_AUTO_CREATE,
+        )
+    }
+
+    override fun onStop() {
+        if (meshServiceBound) {
+            meshService?.listener = null
+            viewModel.onOutgoingPacket = null
+            viewModel.onOutgoingControl = null
+            unbindService(meshServiceConnection)
+            meshServiceBound = false
+            meshService = null
+        }
+        super.onStop()
     }
 
     override fun onPause() {

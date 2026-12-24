@@ -28,10 +28,12 @@ object AirloomCrypto {
     private val HKDF_INFO = "airloom-session-aead-key".toByteArray(Charsets.UTF_8)
     private val secureRandom = SecureRandom()
 
-    /** Derives a 32-byte AES-256 key from a session code (normalized to uppercase alphanumerics). */
+    /** Derives a 32-byte AES-256 key from a six-character ASCII session code. */
     fun deriveSessionKey(sessionCode: String): ByteArray {
-        val normalized = sessionCode.trim().uppercase(Locale.US).filter { it.isLetterOrDigit() }
-        require(normalized.isNotEmpty()) { "Session code must not be empty" }
+        val normalized = sessionCode.trim().uppercase(Locale.US)
+        require(normalized.matches(Regex("[A-Z0-9]{6}"))) {
+            "Session code must contain exactly six ASCII letters or digits"
+        }
         val ikm = normalized.toByteArray(Charsets.UTF_8)
 
         // HKDF-Extract: PRK = HMAC-SHA256(salt, IKM)

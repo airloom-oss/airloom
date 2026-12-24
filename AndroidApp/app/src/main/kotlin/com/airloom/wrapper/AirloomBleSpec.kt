@@ -16,7 +16,7 @@ object AirloomBleSpec {
     /** Write/Notify characteristic for encoded AirloomPacket frames */
     val PACKET_CHARACTERISTIC_UUID: UUID = UUID.fromString("A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6D")
 
-    /** Read/Notify characteristic for compact session code discovery (e.g. Y9QZ3X) */
+    /** Reserved for future non-secret discovery metadata; the GATT server does not expose it. */
     val SESSION_CHARACTERISTIC_UUID: UUID = UUID.fromString("A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6E")
 
     /** Recommended BLE 5.0 ATT MTU payload chunk size (safe across WinRT/CoreBluetooth/BlueZ) */

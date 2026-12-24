@@ -12,6 +12,7 @@ import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
@@ -25,7 +26,9 @@ import android.content.Context
 import android.os.Build
 import android.os.ParcelUuid
 import java.nio.ByteBuffer
+import java.util.ArrayDeque
 import java.util.UUID
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -57,9 +60,8 @@ class AirloomTransport(
     private val onTransportError: (String) -> Unit = {},
 ) {
     companion object {
-        val SERVICE_UUID: UUID = UUID.fromString("A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6C")
-        val PACKET_CHAR_UUID: UUID = UUID.fromString("A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6D")
-        val SESSION_CHAR_UUID: UUID = UUID.fromString("A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6E")
+        val SERVICE_UUID: UUID = AirloomBleSpec.SERVICE_UUID
+        val PACKET_CHAR_UUID: UUID = AirloomBleSpec.PACKET_CHARACTERISTIC_UUID
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
         const val FRAME_MESH_PACKET: Byte = 0x01
@@ -67,7 +69,8 @@ class AirloomTransport(
         const val FRAME_CHUNK: Byte = 0x03
 
         private const val CHUNK_HEADER_BYTES = 5
-        private const val DEFAULT_CHUNK_PAYLOAD = 160
+        private const val DEFAULT_ATT_PAYLOAD_BYTES = 20
+        private const val MAX_ENVELOPE_BYTES = 39_000
         private const val REASSEMBLY_TTL_MS = 4_000L
         private const val MAX_REASSEMBLY_BUFFERS = 64
     }
@@ -89,35 +92,37 @@ class AirloomTransport(
     @Volatile
     private var sessionKey: ByteArray? = null
 
-    @Volatile
-    private var sessionCode: String = ""
-
     private var scanner: BluetoothLeScanner? = null
     private var advertiser: BluetoothLeAdvertiser? = null
     private var gattServer: BluetoothGattServer? = null
     private var packetCharacteristic: BluetoothGattCharacteristic? = null
-    private var sessionCharacteristic: BluetoothGattCharacteristic? = null
 
     private val connectedGatts = ConcurrentHashMap<String, BluetoothGatt>()
+    private val connectingPeerIDs = ConcurrentHashMap.newKeySet<String>()
     private val centralSubscribers = ConcurrentHashMap<String, BluetoothDevice>()
+    private val clientAttPayloadBytes = ConcurrentHashMap<String, Int>()
+    private val serverAttPayloadBytes = ConcurrentHashMap<String, Int>()
+    private val clientWriteQueues = ConcurrentHashMap<String, ArrayDeque<ByteArray>>()
+    private val serverNotifyQueues = ConcurrentHashMap<String, ArrayDeque<ByteArray>>()
+    private val clientWritesInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val serverNotificationsInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val clientWriteLock = Any()
+    private val serverNotifyLock = Any()
     private val reassemblyMap = ConcurrentHashMap<ReassemblyKey, ReassemblyBuffer>()
 
     val isRunning: Boolean get() = running.get()
 
     val connectedPeerCount: Int
-        get() = (connectedGatts.keys + centralSubscribers.keys).size
+        get() = (connectedGatts.keys + centralSubscribers.keys).toSet().size
 
     /** Configures per-session AES-256-GCM encryption from the shared 6-character code. */
     fun setSession(code: String?) {
         if (code.isNullOrBlank()) {
-            sessionCode = ""
             sessionKey = null
         } else {
-            val clean = code.trim().uppercase()
-            sessionCode = clean
+            val clean = code.trim().uppercase(Locale.US)
             sessionKey = AirloomCrypto.deriveSessionKey(clean)
         }
-        sessionCharacteristic?.value = sessionCode.toByteArray(Charsets.UTF_8)
     }
 
     /** Starts BLE advertising, GATT server, and scanning. Safe to call repeatedly. */
@@ -131,10 +136,9 @@ class AirloomTransport(
         if (!running.compareAndSet(false, true)) return true
 
         val serverStarted = startGattServer()
-        val advStarted = startAdvertising()
         val scanStarted = startScanning()
 
-        if (!serverStarted && !advStarted && !scanStarted) {
+        if (!serverStarted && !scanStarted) {
             running.set(false)
             return false
         }
@@ -152,7 +156,18 @@ class AirloomTransport(
             runCatching { gatt.close() }
         }
         connectedGatts.clear()
+        connectingPeerIDs.clear()
         centralSubscribers.clear()
+        clientAttPayloadBytes.clear()
+        serverAttPayloadBytes.clear()
+        synchronized(clientWriteLock) {
+            clientWriteQueues.clear()
+            clientWritesInFlight.clear()
+        }
+        synchronized(serverNotifyLock) {
+            serverNotifyQueues.clear()
+            serverNotificationsInFlight.clear()
+        }
         reassemblyMap.clear()
         runCatching { gattServer?.close() }
         gattServer = null
@@ -184,12 +199,24 @@ class AirloomTransport(
         return out
     }
 
-    private fun chunkEnvelope(envelope: ByteArray): List<ByteArray> {
-        if (envelope.size <= DEFAULT_CHUNK_PAYLOAD) {
+    private fun chunkEnvelope(envelope: ByteArray, attPayloadBytes: Int): List<ByteArray> {
+        if (envelope.size > MAX_ENVELOPE_BYTES) {
+            onTransportError("BLE message exceeds the supported ${MAX_ENVELOPE_BYTES}-byte limit.")
+            return emptyList()
+        }
+        if (envelope.size <= attPayloadBytes) {
             return listOf(envelope)
         }
-        val maxBody = DEFAULT_CHUNK_PAYLOAD - CHUNK_HEADER_BYTES
-        val total = ((envelope.size + maxBody - 1) / maxBody).coerceAtMost(255)
+        val maxBody = attPayloadBytes - CHUNK_HEADER_BYTES
+        if (maxBody <= 0) {
+            onTransportError("Bluetooth ATT payload is too small for mesh framing.")
+            return emptyList()
+        }
+        val total = (envelope.size + maxBody - 1) / maxBody
+        if (total > 255) {
+            onTransportError("BLE message requires more chunks than the protocol supports.")
+            return emptyList()
+        }
         val msgId = nextMessageId.getAndIncrement() and 0xFFFF
         val chunks = ArrayList<ByteArray>(total)
         for (idx in 0 until total) {
@@ -211,22 +238,30 @@ class AirloomTransport(
     @SuppressLint("MissingPermission")
     private fun broadcastEnvelope(envelope: ByteArray, excludingPeerID: String?) {
         if (!running.get()) return
-        val chunks = chunkEnvelope(envelope)
-        for (chunk in chunks) {
-            // Send to peripherals we connected to as a Central
-            connectedGatts.forEach { (peerId, gatt) ->
-                if (peerId != excludingPeerID) {
+        connectedGatts.forEach { (peerId, gatt) ->
+            if (peerId != excludingPeerID) {
+                val chunks = chunkEnvelope(
+                    envelope,
+                    clientAttPayloadBytes[peerId] ?: DEFAULT_ATT_PAYLOAD_BYTES,
+                )
+                for (chunk in chunks) {
                     val ch = gatt.getService(SERVICE_UUID)?.getCharacteristic(PACKET_CHAR_UUID) ?: return@forEach
-                    writeCharacteristicCompat(gatt, ch, chunk)
+                    enqueueClientWrite(gatt, chunk)
                 }
             }
-            // Notify centrals subscribed to our GATT Server
-            val server = gattServer
-            val notifyChar = packetCharacteristic
-            if (server != null && notifyChar != null) {
-                centralSubscribers.forEach { (peerId, device) ->
-                    if (peerId != excludingPeerID) {
-                        notifyCharacteristicCompat(server, device, notifyChar, chunk)
+        }
+        // Notify centrals subscribed to our GATT Server
+        val server = gattServer
+        val notifyChar = packetCharacteristic
+        if (server != null && notifyChar != null) {
+            centralSubscribers.forEach { (peerId, device) ->
+                if (peerId != excludingPeerID) {
+                    val chunks = chunkEnvelope(
+                        envelope,
+                        serverAttPayloadBytes[peerId] ?: DEFAULT_ATT_PAYLOAD_BYTES,
+                    )
+                    for (chunk in chunks) {
+                        enqueueServerNotification(server, device, notifyChar, chunk)
                     }
                 }
             }
@@ -243,14 +278,12 @@ class AirloomTransport(
         }
     }
 
+    @Synchronized
     private fun reassembleChunk(chunk: ByteArray, peerId: String): ByteArray? {
         if (chunk.size < CHUNK_HEADER_BYTES) return null
         val now = System.currentTimeMillis()
         // Evict stale partial buffers
         reassemblyMap.entries.removeIf { now - it.value.createdAtMs > REASSEMBLY_TTL_MS }
-        if (reassemblyMap.size > MAX_REASSEMBLY_BUFFERS) {
-            reassemblyMap.clear()
-        }
 
         val buf = ByteBuffer.wrap(chunk)
         buf.get() // FRAME_CHUNK
@@ -261,10 +294,19 @@ class AirloomTransport(
 
         val data = ByteArray(buf.remaining())
         buf.get(data)
+        if (data.isEmpty()) return null
 
         val key = ReassemblyKey(peerId, msgId)
+        if (!reassemblyMap.containsKey(key) && reassemblyMap.size >= MAX_REASSEMBLY_BUFFERS) {
+            onTransportError("Too many incomplete BLE messages; dropping a new message.")
+            return null
+        }
         val entry = reassemblyMap.getOrPut(key) {
             ReassemblyBuffer(totalChunks = total, createdAtMs = now, chunks = arrayOfNulls(total))
+        }
+        if (entry.totalChunks != total || index >= entry.totalChunks) {
+            reassemblyMap.remove(key)
+            return null
         }
         if (entry.chunks[index] == null) {
             entry.chunks[index] = data
@@ -274,6 +316,10 @@ class AirloomTransport(
         reassemblyMap.remove(key)
 
         val totalSize = entry.chunks.sumOf { it?.size ?: 0 }
+        if (totalSize > MAX_ENVELOPE_BYTES) {
+            onTransportError("Reassembled BLE message exceeds the supported size.")
+            return null
+        }
         val result = ByteArray(totalSize)
         var offset = 0
         for (part in entry.chunks) {
@@ -317,20 +363,16 @@ class AirloomTransport(
             ),
         )
 
-        val sessionChar = BluetoothGattCharacteristic(
-            SESSION_CHAR_UUID,
-            BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_NOTIFY,
-            BluetoothGattCharacteristic.PERMISSION_READ,
-        )
-        sessionChar.value = sessionCode.toByteArray(Charsets.UTF_8)
-
         service.addCharacteristic(packetChar)
-        service.addCharacteristic(sessionChar)
-        server.addService(service)
-
         gattServer = server
         packetCharacteristic = packetChar
-        sessionCharacteristic = sessionChar
+        if (!server.addService(service)) {
+            gattServer = null
+            packetCharacteristic = null
+            server.close()
+            onTransportError("BLE GATT server rejected the Airloom service.")
+            return false
+        }
         true
     }.getOrElse { err ->
         onTransportError("BLE GATT server failed: ${err.message ?: err.javaClass.simpleName}")
@@ -385,9 +427,12 @@ class AirloomTransport(
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
             val addr = device.address ?: return
-            if (connectedGatts.containsKey(addr)) return
+            if (connectedGatts.containsKey(addr) || !connectingPeerIDs.add(addr)) return
             runCatching {
                 device.connectGatt(context, false, gattClientCallback, BluetoothDevice.TRANSPORT_LE)
+            }.onFailure { error ->
+                connectingPeerIDs.remove(addr)
+                onTransportError("Failed to connect to nearby BLE peer: ${error.message ?: "unknown error"}")
             }
         }
 
@@ -401,11 +446,21 @@ class AirloomTransport(
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             val addr = gatt.device?.address ?: return
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                connectingPeerIDs.remove(addr)
                 connectedGatts[addr] = gatt
+                clientAttPayloadBytes[addr] = DEFAULT_ATT_PAYLOAD_BYTES
                 onPeerCountChanged(connectedPeerCount)
-                gatt.requestMtu(247)
+                if (!gatt.requestMtu(247)) {
+                    gatt.discoverServices()
+                }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                connectingPeerIDs.remove(addr)
                 connectedGatts.remove(addr)
+                clientAttPayloadBytes.remove(addr)
+                synchronized(clientWriteLock) {
+                    clientWriteQueues.remove(addr)
+                    clientWritesInFlight.remove(addr)
+                }
                 runCatching { gatt.close() }
                 onPeerCountChanged(connectedPeerCount)
             }
@@ -413,6 +468,10 @@ class AirloomTransport(
 
         @SuppressLint("MissingPermission")
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            val peerId = gatt.device?.address
+            if (status == BluetoothGatt.GATT_SUCCESS && mtu > 3 && peerId != null) {
+                clientAttPayloadBytes[peerId] = mtu - 3
+            }
             gatt.discoverServices()
         }
 
@@ -445,31 +504,53 @@ class AirloomTransport(
                 handleIncomingFrame(value, peerId)
             }
         }
+
+        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                onTransportError("BLE packet write failed (status $status).")
+            }
+            val peerId = gatt.device?.address ?: return
+            finishClientWrite(gatt, peerId)
+        }
     }
 
     private val gattServerCallback = object : BluetoothGattServerCallback() {
-        override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
-            val addr = device.address ?: return
-            if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                centralSubscribers.remove(addr)
-                onPeerCountChanged(connectedPeerCount)
+        override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+            if (service.uuid != SERVICE_UUID) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                onTransportError("BLE GATT service registration failed (status $status).")
+            } else if (running.get()) {
+                startAdvertising()
             }
         }
 
-        @SuppressLint("MissingPermission")
-        override fun onCharacteristicReadRequest(
-            device: BluetoothDevice,
-            requestId: Int,
-            offset: Int,
-            characteristic: BluetoothGattCharacteristic,
-        ) {
-            if (characteristic.uuid == SESSION_CHAR_UUID) {
-                val full = sessionCode.toByteArray(Charsets.UTF_8)
-                val slice = if (offset < full.size) full.copyOfRange(offset, full.size) else ByteArray(0)
-                gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, slice)
-            } else {
-                gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
+        override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+            val addr = device.address ?: return
+            when (newState) {
+                BluetoothProfile.STATE_CONNECTED -> serverAttPayloadBytes[addr] = DEFAULT_ATT_PAYLOAD_BYTES
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    centralSubscribers.remove(addr)
+                    serverAttPayloadBytes.remove(addr)
+                    synchronized(serverNotifyLock) {
+                        serverNotifyQueues.remove(addr)
+                        serverNotificationsInFlight.remove(addr)
+                    }
+                    onPeerCountChanged(connectedPeerCount)
+                }
             }
+        }
+
+        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+            val addr = device.address ?: return
+            if (mtu > 3) serverAttPayloadBytes[addr] = mtu - 3
+        }
+
+        override fun onNotificationSent(device: BluetoothDevice, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                onTransportError("BLE packet notification failed (status $status).")
+            }
+            val peerId = device.address ?: return
+            finishServerNotification(gattServer, device, packetCharacteristic, peerId)
         }
 
         @SuppressLint("MissingPermission")
@@ -517,18 +598,131 @@ class AirloomTransport(
     }
 
     @SuppressLint("MissingPermission")
+    private fun enqueueClientWrite(gatt: BluetoothGatt, value: ByteArray) {
+        val peerId = gatt.device?.address ?: return
+        val shouldSend = synchronized(clientWriteLock) {
+            clientWriteQueues.getOrPut(peerId) { ArrayDeque() }.addLast(value)
+            clientWritesInFlight.add(peerId)
+        }
+        if (shouldSend) sendNextClientWrite(gatt, peerId)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendNextClientWrite(gatt: BluetoothGatt, peerId: String) {
+        val next = synchronized(clientWriteLock) {
+            clientWriteQueues[peerId]?.peekFirst()
+        }
+        if (next == null) {
+            synchronized(clientWriteLock) {
+                clientWriteQueues.remove(peerId)
+                clientWritesInFlight.remove(peerId)
+            }
+            return
+        }
+        val characteristic = gatt.getService(SERVICE_UUID)?.getCharacteristic(PACKET_CHAR_UUID)
+        if (characteristic == null) {
+            onTransportError("Connected BLE peer is missing the Airloom packet characteristic.")
+            finishClientWrite(gatt, peerId)
+            return
+        }
+        if (!writeCharacteristicCompat(gatt, characteristic, next)) {
+            onTransportError("Unable to queue a BLE packet write.")
+            finishClientWrite(gatt, peerId)
+        }
+    }
+
+    private fun finishClientWrite(gatt: BluetoothGatt, peerId: String) {
+        val hasMore = synchronized(clientWriteLock) {
+            val queue = clientWriteQueues[peerId]
+            queue?.pollFirst()
+            if (queue.isNullOrEmpty()) {
+                clientWriteQueues.remove(peerId)
+                clientWritesInFlight.remove(peerId)
+                false
+            } else {
+                true
+            }
+        }
+        if (hasMore) sendNextClientWrite(gatt, peerId)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun enqueueServerNotification(
+        server: BluetoothGattServer,
+        device: BluetoothDevice,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+    ) {
+        val peerId = device.address ?: return
+        val shouldSend = synchronized(serverNotifyLock) {
+            serverNotifyQueues.getOrPut(peerId) { ArrayDeque() }.addLast(value)
+            serverNotificationsInFlight.add(peerId)
+        }
+        if (shouldSend) sendNextServerNotification(server, device, characteristic, peerId)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendNextServerNotification(
+        server: BluetoothGattServer?,
+        device: BluetoothDevice,
+        characteristic: BluetoothGattCharacteristic?,
+        peerId: String,
+    ) {
+        val next = synchronized(serverNotifyLock) {
+            serverNotifyQueues[peerId]?.peekFirst()
+        }
+        if (next == null) {
+            synchronized(serverNotifyLock) {
+                serverNotifyQueues.remove(peerId)
+                serverNotificationsInFlight.remove(peerId)
+            }
+            return
+        }
+        if (server == null || characteristic == null ||
+            !notifyCharacteristicCompat(server, device, characteristic, next)
+        ) {
+            onTransportError("Unable to queue a BLE packet notification.")
+            finishServerNotification(server, device, characteristic, peerId)
+        }
+    }
+
+    private fun finishServerNotification(
+        server: BluetoothGattServer?,
+        device: BluetoothDevice,
+        characteristic: BluetoothGattCharacteristic?,
+        peerId: String,
+    ) {
+        val hasMore = synchronized(serverNotifyLock) {
+            val queue = serverNotifyQueues[peerId]
+            queue?.pollFirst()
+            if (queue.isNullOrEmpty()) {
+                serverNotifyQueues.remove(peerId)
+                serverNotificationsInFlight.remove(peerId)
+                false
+            } else {
+                true
+            }
+        }
+        if (hasMore) sendNextServerNotification(server, device, characteristic, peerId)
+    }
+
+    @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     private fun writeCharacteristicCompat(
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray,
-    ) {
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeCharacteristic(characteristic, value, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+            return gatt.writeCharacteristic(
+                characteristic,
+                value,
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
+            ) == BluetoothStatusCodes.SUCCESS
         } else {
             characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             characteristic.value = value
-            gatt.writeCharacteristic(characteristic)
+            return gatt.writeCharacteristic(characteristic)
         }
     }
 
@@ -539,12 +733,13 @@ class AirloomTransport(
         device: BluetoothDevice,
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray,
-    ) {
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            server.notifyCharacteristicChanged(device, characteristic, false, value)
+            return server.notifyCharacteristicChanged(device, characteristic, false, value) ==
+                BluetoothStatusCodes.SUCCESS
         } else {
             characteristic.value = value
-            server.notifyCharacteristicChanged(device, characteristic, false)
+            return server.notifyCharacteristicChanged(device, characteristic, false)
         }
     }
 

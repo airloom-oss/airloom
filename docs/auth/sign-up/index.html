@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="airloom-auth-api" content="/api/v1" />
   <title>Sign up &mdash; Airloom</title>
   <link rel="icon" type="image/png" href="../../assets/airloom-icon.png" />
   <link rel="stylesheet" href="../../styles.css" />
@@ -74,7 +75,7 @@
       </form>
 
       <div class="alert alert-info" style="margin-top: 1.1rem; margin-bottom: 0;">
-        Static GitHub Pages setup preview: accounts and access codes are stored locally in your browser (<code>localStorage</code>) until a backend auth service is connected.
+        Account creation and sign-in use the Airloom AuthServer. Configure this site's API base URL to the deployed <code>/api/v1</code> endpoint; this page does not create local-only accounts.
       </div>
     </div>
   </main>

@@ -9,13 +9,15 @@ package com.airloom.wrapper
  *
  * Encoded frame format:
  *   byte 0..1 : initial 16-bit signed PCM predictor (little-endian)
- *   byte 2    : initial step table index (0..88)
- *   byte 3    : reserved / sample count hint (0x01 marker for ADPCM magic)
+ *   byte 2    : initial step table index (bits 0..6), ADPCM marker (bit 7)
+ *   byte 3    : PCM sample count (1..255)
  *   byte 4..N : packed 4-bit ADPCM nibbles (low nibble = first sample, high nibble = second sample)
  */
 object AirloomAudioCodec {
     const val HEADER_BYTES = 4
-    private const val ADPCM_MARKER: Byte = 0x41 // 'A'
+    private const val ADPCM_FLAG = 0x80
+    private const val LEGACY_ADPCM_MARKER: Byte = 0x41 // 'A'
+    private const val LEGACY_FRAME_SAMPLES = 160
 
     private val INDEX_TABLE = intArrayOf(
         -1, -1, -1, -1, 2, 4, 6, 8,
@@ -36,8 +38,10 @@ object AirloomAudioCodec {
 
     /** Encodes 16-bit little-endian mono PCM into an IMA-ADPCM frame. */
     fun encode(pcmBytes: ByteArray): ByteArray {
+        require(pcmBytes.size % 2 == 0) { "PCM data must contain whole 16-bit samples" }
         val sampleCount = pcmBytes.size / 2
         if (sampleCount == 0) return ByteArray(0)
+        require(sampleCount <= 0xFF) { "ADPCM frames support at most 255 samples" }
 
         var predictor = readInt16Le(pcmBytes, 0)
         var stepIndex = 0
@@ -47,8 +51,8 @@ object AirloomAudioCodec {
         val out = ByteArray(HEADER_BYTES + packedBytes)
         out[0] = (predictor and 0xFF).toByte()
         out[1] = ((predictor shr 8) and 0xFF).toByte()
-        out[2] = stepIndex.toByte()
-        out[3] = ADPCM_MARKER
+        out[2] = (stepIndex or ADPCM_FLAG).toByte()
+        out[3] = sampleCount.toByte()
 
         var outIdx = HEADER_BYTES
         var pendingLowNibble = -1
@@ -99,26 +103,39 @@ object AirloomAudioCodec {
 
     /**
      * Decodes an IMA-ADPCM frame back into 16-bit little-endian mono PCM.
-     * If [frame] does not carry the ADPCM marker, returns [frame] unchanged for raw-PCM compatibility.
+     * If [frame] is not a valid ADPCM frame, returns it unchanged for raw-PCM compatibility.
      */
     fun decode(frame: ByteArray): ByteArray {
-        if (frame.size < HEADER_BYTES || frame[3] != ADPCM_MARKER) {
-            return frame
-        }
+        if (frame.size < HEADER_BYTES) return frame
 
         var predictor = readInt16Le(frame, 0)
-        var stepIndex = (frame[2].toInt() and 0xFF).coerceIn(0, STEP_TABLE.lastIndex)
+        val indexByte = frame[2].toInt() and 0xFF
+        val hasCurrentHeader = (indexByte and ADPCM_FLAG) != 0
+        val stepIndexByte = if (hasCurrentHeader) indexByte and ADPCM_FLAG.inv() else indexByte
+        if (stepIndexByte !in STEP_TABLE.indices) return frame
 
-        val nibbleBytes = frame.size - HEADER_BYTES
-        val totalSamples = 1 + (nibbleBytes * 2)
-        val out = ByteArray(totalSamples * 2)
+        val sampleCount = when {
+            hasCurrentHeader -> {
+                val count = frame[3].toInt() and 0xFF
+                val expectedSize = HEADER_BYTES + count / 2
+                if (count == 0 || frame.size != expectedSize) return frame
+                count
+            }
+            frame[3] == LEGACY_ADPCM_MARKER && frame.size == HEADER_BYTES + 80 ->
+                LEGACY_FRAME_SAMPLES
+            else -> return frame
+        }
+        var stepIndex = stepIndexByte
+
+        val out = ByteArray(sampleCount * 2)
         writeInt16Le(out, 0, predictor)
 
         var outSample = 1
         for (i in HEADER_BYTES until frame.size) {
             val byteVal = frame[i].toInt() and 0xFF
-            for (shift in intArrayOf(0, 4)) {
-                val nibble = (byteVal shr shift) and 0x0F
+            for (nibbleIndex in 0..1) {
+                if (outSample >= sampleCount) break
+                val nibble = (byteVal shr (nibbleIndex * 4)) and 0x0F
                 val step = STEP_TABLE[stepIndex]
                 var vpdiff = step shr 3
                 if ((nibble and 4) != 0) vpdiff += step

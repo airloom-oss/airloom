@@ -1,10 +1,12 @@
 package com.airloom.wrapper
 
 import androidx.lifecycle.ViewModel
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,6 +102,8 @@ data class AirloomUiState(
     val nativeBridgeReady: Boolean = false,
     val nativeBridgeError: String? = null,
     val transportAttached: Boolean = false,
+    val bleTransportRunning: Boolean = false,
+    val connectedPeerCount: Int = 0,
     val hasMicPermission: Boolean = false,
     val isTransmitting: Boolean = false,
     val activeSpeakerNodeId: Int = 0,
@@ -126,6 +130,7 @@ private fun defaultFriends(): List<FriendEntry> = listOf(
 class AirloomViewModel : ViewModel(), AirloomListener {
 
     private val nodeId: Int = Random.nextInt(1, Int.MAX_VALUE)
+    private val sessionCodeRandom = SecureRandom()
     private var nextMessageId = 1L
 
     private val _uiState = MutableStateFlow(AirloomUiState(localNodeId = nodeId))
@@ -141,6 +146,9 @@ class AirloomViewModel : ViewModel(), AirloomListener {
             field = value
             _uiState.update { it.copy(transportAttached = value != null) }
         }
+
+    @Volatile
+    var onOutgoingControl: ((json: String) -> Unit)? = null
 
     /** Optional hook persisted by MainActivity when the user logs in or signs out. */
     var onAccountChanged: ((accessCode: String?, username: String?) -> Unit)? = null
@@ -391,9 +399,15 @@ class AirloomViewModel : ViewModel(), AirloomListener {
             timestamp = currentClockLabel(),
             isOutgoing = true,
         )
-        // NOTE: AirloomCore currently exposes voice packets only (`airloom_send_voice`).
-        // Local session chat state is wired here and ready to relay once core adds a data/chat ABI.
         _uiState.update { it.copy(messages = it.messages + message) }
+        onOutgoingControl?.invoke(
+            JSONObject()
+                .put("type", "chat")
+                .put("sender", sender)
+                .put("text", text)
+                .put("timestamp", message.timestamp)
+                .toString(),
+        )
     }
 
     fun sendQuickAttachment(label: String) {
@@ -407,6 +421,14 @@ class AirloomViewModel : ViewModel(), AirloomListener {
             attachmentLabel = label,
         )
         _uiState.update { it.copy(messages = it.messages + message) }
+        onOutgoingControl?.invoke(
+            JSONObject()
+                .put("type", "attachment")
+                .put("sender", sender)
+                .put("label", label)
+                .put("timestamp", message.timestamp)
+                .toString(),
+        )
     }
 
     fun toggleWalkieTalkie(open: Boolean) {
@@ -451,6 +473,49 @@ class AirloomViewModel : ViewModel(), AirloomListener {
         airloomNative?.feedIncomingBytes(bytes, fromPeerID)
     }
 
+    fun onIncomingControlJson(json: String) {
+        val payload = runCatching { JSONObject(json) }.getOrNull() ?: return
+        val sender = payload.optString("sender").take(40).ifBlank { "Nearby member" }
+        val timestamp = payload.optString("timestamp").take(32).ifBlank { currentClockLabel() }
+        val message = when (payload.optString("type")) {
+            "chat" -> {
+                val text = payload.optString("text").take(2_000)
+                if (text.isBlank()) return
+                ChatMessage(
+                    id = nextMessageId++,
+                    senderName = sender,
+                    text = text,
+                    timestamp = timestamp,
+                    isOutgoing = false,
+                )
+            }
+            "attachment" -> {
+                val label = payload.optString("label").take(120)
+                if (label.isBlank()) return
+                ChatMessage(
+                    id = nextMessageId++,
+                    senderName = sender,
+                    text = "",
+                    timestamp = timestamp,
+                    isOutgoing = false,
+                    attachmentLabel = label,
+                )
+            }
+            else -> return
+        }
+        _uiState.update { it.copy(messages = it.messages + message) }
+    }
+
+    fun setBleTransportState(running: Boolean, peerCount: Int) {
+        _uiState.update {
+            it.copy(bleTransportRunning = running, connectedPeerCount = peerCount.coerceAtLeast(0))
+        }
+    }
+
+    fun reportTransportError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
     fun setMicPermissionGranted(granted: Boolean) {
         _uiState.update { it.copy(hasMicPermission = granted) }
     }
@@ -480,6 +545,12 @@ class AirloomViewModel : ViewModel(), AirloomListener {
                 it.copy(
                     errorMessage = "Swift mesh core is not loaded. Enable Loopback Test to verify audio.",
                 )
+            }
+            return
+        }
+        if (!state.loopbackTestEnabled && !state.bleTransportRunning) {
+            _uiState.update {
+                it.copy(errorMessage = "Bluetooth mesh transport is not ready. Rejoin the session and try again.")
             }
             return
         }
@@ -513,7 +584,7 @@ class AirloomViewModel : ViewModel(), AirloomListener {
 
         val bridge = airloomNative
         if (bridge != null) {
-            bridge.broadcastVoice(pcmBytes, snapshot.maxHops)
+            bridge.broadcastVoice(AirloomAudioCodec.encode(pcmBytes), snapshot.maxHops)
             _uiState.update { it.copy(txFrameCount = it.txFrameCount + 1) }
         } else {
             _uiState.update {
@@ -537,7 +608,7 @@ class AirloomViewModel : ViewModel(), AirloomListener {
 
     override fun onAudioReceived(pcmBytes: ByteArray, senderNodeID: Int) {
         _uiState.update { it.copy(rxFrameCount = it.rxFrameCount + 1) }
-        audioEngine.enqueuePlayback(pcmBytes, senderNodeID)
+        audioEngine.enqueuePlayback(AirloomAudioCodec.decode(pcmBytes), senderNodeID)
     }
 
     override fun onCleared() {
@@ -576,7 +647,7 @@ class AirloomViewModel : ViewModel(), AirloomListener {
     private fun generateSessionCode(): String {
         return buildString {
             repeat(6) {
-                append(CODE_ALPHABET[Random.nextInt(CODE_ALPHABET.length)])
+                append(CODE_ALPHABET[sessionCodeRandom.nextInt(CODE_ALPHABET.length)])
             }
         }
     }

@@ -1,21 +1,29 @@
 (function () {
   const STORAGE_KEY = "airloom_account_v1";
-  const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const API_BASE = (
+    window.AIRLOOM_AUTH_API_BASE ||
+    document.querySelector('meta[name="airloom-auth-api"]')?.content ||
+    "/api/v1"
+  ).replace(/\/$/, "");
 
-  function generateAccessCode(length = 6) {
-    const bytes = new Uint8Array(length);
-    if (window.crypto && window.crypto.getRandomValues) {
-      window.crypto.getRandomValues(bytes);
-    } else {
-      for (let i = 0; i < length; i++) {
-        bytes[i] = Math.floor(Math.random() * 256);
-      }
+  async function authRequest(path, { token, ...options } = {}) {
+    const headers = new Headers(options.headers || {});
+    if (options.body) headers.set("Content-Type", "application/json");
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    let response;
+    try {
+      response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    } catch {
+      throw new Error("Cannot reach the Airloom account service. Check the API URL and connection.");
     }
-    let out = "";
-    for (let i = 0; i < length; i++) {
-      out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+    const body = response.status === 204 ? null : await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = Array.isArray(body?.detail)
+        ? body.detail.map((item) => item?.msg).filter(Boolean).join(" ")
+        : body?.detail;
+      throw new Error(detail || `Account request failed (${response.status}).`);
     }
-    return out;
+    return body;
   }
 
   function loadAccount() {
@@ -111,7 +119,7 @@
     });
     applyMode(mode);
 
-    authForm.addEventListener("submit", (ev) => {
+    authForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       clearError();
 
@@ -122,11 +130,12 @@
         showError("Please enter a valid email address.");
         return;
       }
-      if (password.length < 6) {
-        showError("Password must be at least 6 characters.");
+      if (password.length < 8) {
+        showError("Password must be at least 8 characters.");
         return;
       }
 
+      let payload;
       if (mode === "signup") {
         const username = (authForm.username?.value || "").trim();
         const retype = authForm.retypePassword?.value || "";
@@ -134,6 +143,10 @@
 
         if (username.length < 2) {
           showError("Please choose a username (at least 2 characters).");
+          return;
+        }
+        if (username.length > 32 || !/^[A-Za-z0-9_-]+$/.test(username)) {
+          showError("Use 2–32 letters, numbers, underscores, or hyphens for your username.");
           return;
         }
         if (password !== retype) {
@@ -145,36 +158,41 @@
           return;
         }
 
-        saveAccount({
-          email,
-          username,
-          accessCode: generateAccessCode(6),
-          createdAt: new Date().toISOString(),
-        });
+        payload = {
+          endpoint: "/auth/register",
+          body: { email, username, password, accepted_eula: agreed },
+        };
       } else {
-        const existing = loadAccount();
-        if (existing && existing.email.toLowerCase() === email.toLowerCase()) {
-          saveAccount(existing);
-        } else {
-          // Static GitHub Pages preview fallback
-          const fallbackName = email.split("@")[0].replace(/[^a-zA-Z0-9_]/g, "_") || "user";
-          saveAccount({
-            email,
-            username: fallbackName,
-            accessCode: generateAccessCode(6),
-            createdAt: new Date().toISOString(),
-          });
-        }
+        payload = { endpoint: "/auth/login", body: { email, password } };
       }
 
-      window.location.href = "../../app/";
+      submitBtn.disabled = true;
+      try {
+        const result = await authRequest(payload.endpoint, {
+          method: "POST",
+          body: JSON.stringify(payload.body),
+        });
+        saveAccount({
+          email: result.user.email,
+          username: result.user.username,
+          accessCode: result.user.access_code,
+          createdAt: result.user.created_at,
+          token: result.access_token,
+        });
+        window.location.href = "../../app/";
+      } catch (error) {
+        showError(error.message || "Account request failed.");
+      } finally {
+        submitBtn.disabled = false;
+      }
     });
   }
 
   // Dashboard page (/app/)
   const dashboardRoot = document.querySelector("[data-dashboard]");
   if (dashboardRoot) {
-    let account = loadAccount();
+    const savedAccount = loadAccount();
+    let account = savedAccount?.token ? savedAccount : null;
     if (!account) {
       // Seed a preview profile so visitors inspecting /app/ directly see the dashboard layout
       account = {
@@ -194,43 +212,72 @@
     const signOutBtn = document.querySelector("[data-sign-out]");
     const copyStatus = document.querySelector("[data-copy-status]");
 
+    function showDashboardMessage(message, success = false) {
+      if (!copyStatus) return;
+      copyStatus.textContent = message;
+      copyStatus.classList.toggle("alert-success", success);
+      copyStatus.classList.toggle("alert-error", !success);
+      copyStatus.classList.remove("hidden");
+    }
+
     function renderAccount() {
       if (welcomeEl) welcomeEl.textContent = account.username;
       if (avatarEl) avatarEl.textContent = (account.username || "A").slice(0, 1).toUpperCase();
       if (codeEl) codeEl.textContent = account.accessCode;
       if (previewBanner) previewBanner.classList.toggle("hidden", !account.isPreview);
+      if (regenBtn) regenBtn.disabled = !account.token;
     }
 
     renderAccount();
+    if (account.token) {
+      authRequest("/auth/me", { token: account.token })
+        .then((result) => {
+          account = { ...account, ...result.user, accessCode: result.user.access_code };
+          saveAccount(account);
+          renderAccount();
+        })
+        .catch((error) => showDashboardMessage(error.message));
+    }
 
     if (copyBtn) {
       copyBtn.addEventListener("click", async () => {
+        if (!account.accessCode) return;
         try {
           await navigator.clipboard.writeText(account.accessCode);
-          if (copyStatus) {
-            copyStatus.textContent = "Copied access code " + account.accessCode + " to clipboard.";
-            copyStatus.classList.remove("hidden");
-            setTimeout(() => copyStatus.classList.add("hidden"), 2500);
-          }
+          showDashboardMessage("Access code copied to clipboard.", true);
+          setTimeout(() => copyStatus?.classList.add("hidden"), 2500);
         } catch {
-          if (copyStatus) {
-            copyStatus.textContent = "Select and copy: " + account.accessCode;
-            copyStatus.classList.remove("hidden");
-          }
+          showDashboardMessage("Select and copy: " + account.accessCode);
         }
       });
     }
 
     if (regenBtn) {
-      regenBtn.addEventListener("click", () => {
-        account = { ...account, accessCode: generateAccessCode(6), isPreview: false };
-        saveAccount(account);
-        renderAccount();
+      regenBtn.addEventListener("click", async () => {
+        try {
+          const result = await authRequest("/auth/access-code/regenerate", {
+            method: "POST",
+            token: account.token,
+          });
+          account = { ...account, accessCode: result.access_code };
+          saveAccount(account);
+          renderAccount();
+          showDashboardMessage("Your offline access code was rotated.", true);
+        } catch (error) {
+          showDashboardMessage(error.message);
+        }
       });
     }
 
     if (signOutBtn) {
-      signOutBtn.addEventListener("click", () => {
+      signOutBtn.addEventListener("click", async () => {
+        if (account.token) {
+          try {
+            await authRequest("/auth/logout", { method: "POST", token: account.token });
+          } catch (error) {
+            console.warn("Airloom sign-out could not revoke the server token:", error);
+          }
+        }
         clearAccount();
         window.location.href = "../auth/sign-up/";
       });
